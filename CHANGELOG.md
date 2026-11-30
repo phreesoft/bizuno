@@ -2,6 +2,15 @@
 
 All notable changes to Bizuno ERP are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Printing from a journal no longer fails with a fatal error** when the user may not use any form
+  in the print group. It now says access to the forms is restricted and to see the administrator.
+- **Forms with no security settings are not restricted.** A form whose Users and Roles are both
+  empty is printable by everyone again, as it was before 7.4.13. Only forms that list specific
+  users or roles are restricted.
+
 ## [7.4.15] — 2026-11-28
 
 ### Changed

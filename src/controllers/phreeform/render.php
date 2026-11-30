@@ -70,6 +70,7 @@ class phreeformRender
         $rID    = clean('rID',  'integer','get');
         $group  = clean('group','cmd',    'get');
         $reports= $group ? $this->phreeformGroupReports($group) : [];
+        if (!is_array($reports)) { $reports = []; } // the group lookup adds its own message when nothing can be listed
         msgDebug("\nReports = ".print_r($reports, true));
         if (sizeof($reports) == 1) { $rID = $reports[0]['id']; } // for a single report in group, pre-select it
         if ($rID) {
@@ -327,9 +328,16 @@ class phreeformRender
         $meta = getMetaCommon('phreeform_cache');
         if (empty($meta)) { return msgAdd(sprintf(lang('err_group_empty', $this->moduleID), $group)); }
         $output = [];
-        foreach ($meta as $value) { 
-            if ($group==$value['group_id'] && $value['mime_type']<>'dir' && $this->reportAllowed($value)) { $output[] = $value; } }
-        if (sizeof($output) < 1) { return msgAdd(sprintf(lang('err_group_empty', $this->moduleID), $group)); }
+        $denied = 0;
+        foreach ($meta as $value) {
+            if ($group<>$value['group_id'] || $value['mime_type']=='dir') { continue; }
+            if ($this->reportAllowed($value)) { $output[] = $value; } else { $denied++; }
+        }
+        if (sizeof($output) < 1) {
+            if ($denied) { msgAdd("Access to these forms is restricted, see your administrator for access."); return []; }
+            msgAdd(sprintf(lang('err_group_empty', $this->moduleID), $group));
+            return [];
+        }
         $this->addAttachments($output, $group); // Add attachemnts if invoice so they all can be printed together
         return $output;
     }
@@ -443,8 +451,10 @@ class phreeformRender
     {
         if (!empty($GLOBALS['bizApiCron'])) { return true; } // token checked cron routes run as the API user
         $data  = is_object($report) ? get_object_vars($report) : (array)$report;
-        if (!isset($data['users']) && !isset($data['roles'])) { return true; } // older reports without access settings
-        return validateUsersRoles(['users'=>(array)($data['users'] ?? []), 'roles'=>(array)($data['roles'] ?? [])]);
+        $users = array_values(array_filter((array)($data['users'] ?? []), fn($v) => $v!=='' && $v!==null));
+        $roles = array_values(array_filter((array)($data['roles'] ?? []), fn($v) => $v!=='' && $v!==null));
+        if (empty($users) && empty($roles)) { return true; } // no access settings on the report: not restricted
+        return validateUsersRoles(['users'=>$users, 'roles'=>$roles]);
     }
 
     private function pullAttachments(&$rIDs=[])
