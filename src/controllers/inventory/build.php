@@ -227,7 +227,7 @@ class inventoryBuild extends mgrJournal
         dbWrite(BIZUNO_DB_PREFIX.'journal_item', $item);
         $job = getMetaInventory($skuID, 'production_job');
         msgDebug("\nRead job from sku = ".print_r($job, true));
-        dbMetaSet(0, 'production_steps', $job['steps'], 'journal', $mID);
+        dbMetaSet(0, 'production_steps', array_values((array)($job['steps'] ?? [])), 'journal', $mID); // renumber from 0, templates with a deleted step keep gaps in their keys
         return $mID;
     }
 
@@ -284,10 +284,11 @@ class inventoryBuild extends mgrJournal
 </thead><tbody>\n";
         $cnt = false;
         if (empty($fields['steps']) || !is_array($fields['steps'])) { return $output .= "Error: No Steps found!</tbody>\n</table>"; }
+        $num = 0;
         foreach ($fields['steps'] as $idx => $step) {
             $style = $cnt ? ' class="datagrid-row-selected"' : '';
             $output .= '<tr'.$style.'>'."\n";
-            $output .= "<td>".($idx+1)."</td>\n";
+            $output .= "<td>".(++$num)."</td>\n"; // display order, the keys can have gaps
             $output .= "<td>".$step['title']   ."</td>\n";
             if (!is_null($onStep) && $onStep==$idx) {
                 if (!empty($step['data_entry'])) {
@@ -403,7 +404,9 @@ class inventoryBuild extends mgrJournal
         if ($stepData['complete'] && !empty($task['erp_entry'])) { // assemble if needed
             if (!$this->assemble($main, $item)) { return dbTransactionRollback(); }
         }
-        if (sizeof($steps)==($step_id+1) && $stepData['complete']) { // the build is complete, close
+        $allDone = true; // the build is complete when every step is, step keys are not always 0..n-1 (older work orders, edited templates)
+        foreach ($steps as $step) { if (empty($step['complete'])) { $allDone = false; break; } }
+        if ($allDone) { // the build is complete, close
             $mainData['closed']     = '1';
             $mainData['closed_date']= biz_date('Y-m-d h:i:s');
             // check for allocation, remove allocation if so
@@ -432,7 +435,7 @@ class inventoryBuild extends mgrJournal
         $glInv = dbGetValue(BIZUNO_DB_PREFIX.'inventory', 'gl_inv', "sku='".addslashes($item['sku'])."'");
         bizAutoLoad(BIZUNO_FS_LIBRARY."controllers/phreebooks/journal.php", 'journal');
         $glEntry = new journal(0, 14);
-        $glEntry->main['description'] = "{lang('msg_build_num']} ({$item['qty']}) {$main['description']}";
+        $glEntry->main['description'] = lang('msg_build_num', $this->moduleID)." ({$item['qty']}) {$main['description']}";
         $glEntry->main['invoice_num'] = $main['invoice_num'];
         $glEntry->main['store_id']    = $main['store_id'];
         $glEntry->main['gl_acct_id']  = $glInv;
