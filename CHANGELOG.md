@@ -5,6 +5,13 @@ All notable changes to Bizuno ERP are documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- **Work orders closed before their last step.** A work order now closes only when every step is
+  complete. Before, it closed when the step whose number equalled the step count was completed.
+  For a job template with a gap in its step numbers (a step deleted at some point), that was an
+  earlier step, so a later *Assemble To Stock* step never ran and nothing was assembled. New work
+  orders also number their steps from 1 without gaps.
+- **Assembly description from a work order** read `{lang('msg_build_num']} (qty) ...` instead of
+  `Build (qty) ...`.
 - **Printing from a journal no longer fails with a fatal error** when the user may not use any form
   in the print group. It now says access to the forms is restricted and to see the administrator.
 - **Forms with no security settings are not restricted.** A form whose Users and Roles are both
