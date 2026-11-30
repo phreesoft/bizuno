@@ -2,7 +2,7 @@
 
 All notable changes to Bizuno ERP are documented in this file.
 
-## [Unreleased]
+## [7.4.16] — 2026-11-30
 
 ### Fixed
 - **Work orders closed before their last step.** A work order now closes only when every step is
