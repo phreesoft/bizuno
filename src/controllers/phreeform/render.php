@@ -334,7 +334,7 @@ class phreeformRender
             if ($this->reportAllowed($value)) { $output[] = $value; } else { $denied++; }
         }
         if (sizeof($output) < 1) {
-            if ($denied) { msgAdd("You do not have access to the forms in group $group. An administrator can add your user or role in each form's Security settings (PhreeForm, edit the form, Settings tab)."); return []; }
+            if ($denied) { msgAdd("Access to these forms is restricted, see your administrator for access."); return []; }
             msgAdd(sprintf(lang('err_group_empty', $this->moduleID), $group));
             return [];
         }
