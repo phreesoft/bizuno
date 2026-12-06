@@ -2,6 +2,15 @@
 
 All notable changes to Bizuno ERP are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Report filters that compare to a formula work again.** A filter value such as
+  `(inventory.qty_min + inventory.qty_so + inventory.qty_alloc - inventory.qty_po)` on the
+  Inventory Re-order Worksheet was treated as text after the 7.4.14 escaping fix, so the report
+  came back empty. A value made only of the report's `table.field` columns, numbers, `+ - * /`,
+  parentheses and spaces is used as SQL again. Anything else is still escaped and quoted.
+
 ## [7.4.16] — 2026-11-30
 
 ### Fixed

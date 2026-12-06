@@ -277,6 +277,29 @@ function prefixTables($field)
 }
 
 /**
+ * Whether a filter value may be used as SQL instead of a quoted value: a column of one of the report's tables, or
+ * arithmetic on them, e.g. (inventory.qty_min + inventory.qty_so - inventory.qty_po). Only table.field names of the
+ * report's tables, numbers, + - * / ( ) and spaces are allowed, and at least one column must be present.
+ * @param string $value - filter value as entered
+ * @param object $report - working report object
+ * @return boolean
+ */
+function phreeformSqlExpr($value, $report)
+{
+    $value = trim($value);
+    if ($value==='' || !preg_match('/^[A-Za-z0-9_.+\-*\/() ]+$/', $value)) { return false; }
+    $tables = [];
+    foreach ($report->tables->rows as $table) { $tables[] = $table->tablename; }
+    $cols = 0;
+    foreach (preg_split('/[+\-*\/() ]+/', $value, -1, PREG_SPLIT_NO_EMPTY) as $token) {
+        if (preg_match('/^\d+(\.\d+)?$/', $token)) { continue; } // number
+        if (!preg_match('/^([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*$/', $token, $m) || !in_array($m[1], $tables)) { return false; }
+        $cols++;
+    }
+    return $cols > 0 && substr_count($value, '(')==substr_count($value, ')');
+}
+
+/**
  * Tests for the existence of tables in variables (for formulas)
  * @param string $field- data to test
  * @param object $report - working report object
@@ -351,8 +374,8 @@ function phreeformCriteria($report, $xOnly=false)
             case 'greater_than': if (empty($sign)) { $sign = " > "; } // then continue
             case 'less_than':    if (empty($sign)) { $sign = " < "; }
                 if (isset($settings->min)) { // a from value entered, check
-                    $isCol   = preg_match('/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/', trim((string)$settings->min)) && testTables($settings->min, $report);
-                    $q_field = $isCol ? prefixTables(trim($settings->min)) : "'$min'"; // only an exact table.field of this report is compared as a column, anything else is a quoted value
+                    $isCol   = phreeformSqlExpr((string)$settings->min, $report);
+                    $q_field = $isCol ? prefixTables(trim($settings->min)) : "'$min'"; // a column or arithmetic on this report's columns, anything else is a quoted value
                     $sc .= prefixTables($settings->fieldname).$sign.$q_field;
                     $fc .= (isset($settings->title) ? $settings->title : $settings->fieldname).$sign.$settings->min;
                 }
