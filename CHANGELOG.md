@@ -2,7 +2,7 @@
 
 All notable changes to Bizuno ERP are documented in this file.
 
-## [Unreleased]
+## [7.4.17] — 2026-12-06
 
 ### Fixed
 - **Report filters that compare to a formula work again.** A filter value such as
