@@ -32,14 +32,14 @@
     ],
     "require": {
         "php": "^8.2",
-        "authorizenet/authorizenet": "2.0.3",
-        "phpmailer/phpmailer": "^6.9",
-        "phpseclib/phpseclib": "~3.0",
-        "picqer/php-barcode-generator": "^3.0",
-        "setasign/fpdf": "^1.8",
-        "setasign/fpdi": "^2.5",
-        "setasign/tfpdf": "^1.33",
-        "web-auth/webauthn-lib": "^5.2"
+        "authorizenet/authorizenet": "2.0.4",
+        "phpmailer/phpmailer": "^6.12",
+        "phpseclib/phpseclib": "^3.0.52",
+        "picqer/php-barcode-generator": "^3.3",
+        "setasign/fpdf": "^1.9",
+        "setasign/fpdi": "^2.6.10",
+        "setasign/tfpdf": "^1.34",
+        "web-auth/webauthn-lib": "^5.3.18"
     },
     "config": {
         "platform": {
