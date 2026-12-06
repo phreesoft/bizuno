@@ -167,7 +167,7 @@ jqBiz('#treePhreeform').tree('expand', node.target); }";
                 'rename'=> ['order'=>30,'hidden'=>($security>2)?false:true,
                     'events'=>['onClick'=>"var title=prompt('".lang('msg_entry_rename')."'); if (title !== null) { jsonAction('$this->moduleID/$this->pageID/rename', '$rID', title); }"]],
                 'export'=> ['order'=>60,'hidden'=>($security>2)?false:true,
-                    'events'=>['onClick'=>"window.location.href='".BIZUNO_URL_AJAX."&bizRt=$this->moduleID/io/export&rID=$rID';"]]]]]];
+                    'events'=>['onClick'=>"jqBiz('#attachIFrame').attr('src','".BIZUNO_URL_AJAX."&bizRt=$this->moduleID/io/export&rID=$rID&_csrf='+encodeURIComponent(bizCSRF));"]]]]]];
         $layout = array_replace_recursive($layout, $data);
     }
 
