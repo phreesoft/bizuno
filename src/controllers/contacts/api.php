@@ -42,10 +42,10 @@ class contactsApi
     public function contactsAPI(&$layout)
     {
         $fields = [
-            'btnConapi_tpl'=> ['icon'=>'download','label'=>lang('download'),'events'=>['onClick'=>"jqBiz('#attachIFrame').attr('src','".BIZUNO_URL_AJAX."&bizRt=contacts/api/apiTemplate');"]],
+            'btnConapi_tpl'=> ['icon'=>'download','label'=>lang('download'),'events'=>['onClick'=>"jqBiz('#attachIFrame').attr('src','".BIZUNO_URL_AJAX."&bizRt=contacts/api/apiTemplate&_csrf='+encodeURIComponent(bizCSRF));"]],
             'fileContacts' => ['attr'=>['type'=>'file']],
             'btnConapi_imp'=> ['icon'=>'import','label'=>lang('import'),'events'=>['onClick'=>"jqBiz('body').addClass('loading'); jqBiz('#frmConApiImport').submit();"]],
-            'btnConapi_exp'=> ['icon'=>'export','label'=>lang('export'),'events'=>['onClick'=>"jqBiz('#attachIFrame').attr('src','".BIZUNO_URL_AJAX."&bizRt=contacts/api/apiExport');"]]];
+            'btnConapi_exp'=> ['icon'=>'export','label'=>lang('export'),'events'=>['onClick'=>"jqBiz('#attachIFrame').attr('src','".BIZUNO_URL_AJAX."&bizRt=contacts/api/apiExport&_csrf='+encodeURIComponent(bizCSRF));"]]];
         $forms = ['frmConApiImport'=>['attr'=>['type'=>'form','action'=>BIZUNO_URL_AJAX."&bizRt=contacts/api/apiImport"]]];
         $html  = '<p>'.lang('conapi_desc', $this->moduleID).'</p>
 <p>'.lang('conapi_template', $this->moduleID).html5('', $fields['btnConapi_tpl']).'</p><hr />'.html5('frmConApiImport',  $forms['frmConApiImport']).'

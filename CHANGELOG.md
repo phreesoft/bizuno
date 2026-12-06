@@ -10,6 +10,10 @@ All notable changes to Bizuno ERP are documented in this file.
   Inventory Re-order Worksheet was treated as text after the 7.4.14 escaping fix, so the report
   came back empty. A value made only of the report's `table.field` columns, numbers, `+ - * /`,
   parentheses and spaces is used as SQL again. Anything else is still escaped and quoted.
+- **PhreeForm Export and the contacts/inventory import template and export buttons** reloaded the
+  page instead of downloading on installs with CSRF enforcement on. They opened the AJAX route
+  without the CSRF token, so the request was rejected and sent back to the home page. They now
+  download through the hidden download frame with the token, like attachment downloads.
 
 ## [7.4.16] — 2026-11-30
 

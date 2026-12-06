@@ -45,11 +45,11 @@ class inventoryApi
         $skips = [];
         for ($i=0; $i<6; $i++) { $skips[] = ['id'=>$i, 'text'=>$i]; }
         $fields = [
-            'btnInvapi_tpl' => ['icon'=>'download','label'=>lang('download'),'events'=>['onClick'=>"jqBiz('#attachIFrame').attr('src','".BIZUNO_URL_AJAX."&bizRt=inventory/api/apiTemplate');"]],
+            'btnInvapi_tpl' => ['icon'=>'download','label'=>lang('download'),'events'=>['onClick'=>"jqBiz('#attachIFrame').attr('src','".BIZUNO_URL_AJAX."&bizRt=inventory/api/apiTemplate&_csrf='+encodeURIComponent(bizCSRF));"]],
             'selInvSkips'   => ['values'=>$skips, 'attr'=>['type'=>'spinner','value'=>2]],
             'fileInventory' => ['attr'=>['type'=>'file']],
             'btnInvapi_imp' => ['icon'=>'import','label'=>lang('import'),'events'=>['onClick'=>"jqBiz('body').addClass('loading'); jqBiz('#frmInvApiImport').submit();"]],
-            'btnInvapi_exp' => ['icon'=>'export','label'=>lang('export'),'events'=>['onClick'=>"jqBiz('#attachIFrame').attr('src','".BIZUNO_URL_AJAX."&bizRt=inventory/api/apiExport');"]]];
+            'btnInvapi_exp' => ['icon'=>'export','label'=>lang('export'),'events'=>['onClick'=>"jqBiz('#attachIFrame').attr('src','".BIZUNO_URL_AJAX."&bizRt=inventory/api/apiExport&_csrf='+encodeURIComponent(bizCSRF));"]]];
         $forms = ['frmInvApiImport'=>['attr'=>['type'=>'form','action'=>BIZUNO_URL_AJAX."&bizRt=inventory/api/apiImport"]]];
         $html = '<p>'.lang('invapi_desc', $this->moduleID).'</p>
 <p>'.lang('invapi_template', $this->moduleID).html5('', $fields['btnInvapi_tpl']).'</p><hr />'.html5('frmInvApiImport',  $forms['frmInvApiImport']).'
