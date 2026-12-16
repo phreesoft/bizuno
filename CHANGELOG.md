@@ -2,7 +2,7 @@
 
 All notable changes to Bizuno ERP are documented in this file.
 
-## [Unreleased]
+## [7.4.18] — 2026-12-16
 
 ### Security
 - **Link icons are fetched only from public addresses.** The icon lookup resolves each host once,
