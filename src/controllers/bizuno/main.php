@@ -86,6 +86,32 @@ class bizunoMain
     }
 
     /**
+     * Serves a link's icon for the Company Links and My Links dashboards. The URL comes signed from viewFavicon(), so
+     * this route only fetches icons for links Bizuno itself rendered. Icons come from the site itself, cached for 14-28 days.
+     */
+    public function favicon(&$layout=[])
+    {
+        $enc = clean('u', 'cmd', 'get');
+        $sig = clean('s', 'cmd', 'get');
+        $url = (string)base64_decode(strtr($enc, '-_', '+/'));
+        if ($url==='' || empty($sig) || !hash_equals(bizSessionMAC(['favicon', $url]), $sig)) {
+            if (!headers_sent()) { http_response_code(404); }
+            exit();
+        }
+        if (function_exists('session_write_close')) { session_write_close(); } // let the other icon requests run in parallel
+        $data = faviconGet($url);
+        if (!headers_sent()) {
+            header('Content-Type: '.faviconMime($data));
+            header('Content-Length: '.strlen($data));
+            header('Cache-Control: private, max-age=86400');
+            header('X-Content-Type-Options: nosniff');
+            header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox"); // SVG icons cannot run script
+        }
+        echo $data;
+        exit();
+    }
+
+    /**
      * Used to refresh session timer to keep log in alive. Forces sign off after 8 hours if no user actions are detected.
      */
     public function sessionRefresh(&$layout) {
