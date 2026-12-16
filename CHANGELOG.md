@@ -4,7 +4,19 @@ All notable changes to Bizuno ERP are documented in this file.
 
 ## [Unreleased]
 
+### Security
+- **Link icons are fetched only from public addresses.** The icon lookup resolves each host once,
+  refuses private and reserved IP ranges, pins the checked address, and checks every redirect
+  again. A link can no longer make the server request an address on the internal network.
+
 ### Changed
+- **Link dashboard icons load without delaying the dashboard and no longer use third-party icon
+  services.** Company Links and My Links show cached icons immediately. Other icons load in their
+  own browser requests through a new signed route, `bizuno/main/favicon`. Icons now come only from
+  the site itself: `/favicon.ico` and the home page are fetched in parallel, then the best declared
+  icon (PNG/SVG near 32px, then apple-touch-icon), then a PNG inside the `.ico`. Each request is
+  limited to 2 s to connect and 4 s in total. The DuckDuckGo and Google icon services are gone. A
+  site with no usable icon gets a coloured letter badge. Existing cached icons are kept.
 - **Composer dependencies updated within their current major versions:**
   - AuthorizeNet 2.0.4
   - PHPMailer ^6.12
@@ -14,7 +26,6 @@ All notable changes to Bizuno ERP are documented in this file.
   - FPDI ^2.6.10
   - tFPDF ^1.34
   - WebAuthn ^5.3.18
-
   Their dependencies (Symfony 7.4.x components, polyfills, CBOR/COSE, brick/math) were refreshed to
   match. The minimum versions in `composer.json` now match the current releases. PHPMailer 7 and
   phpseclib 4 are new major versions and are not adopted here.

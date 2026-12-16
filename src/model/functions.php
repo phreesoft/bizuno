@@ -1987,84 +1987,301 @@ function getDefaultFormID($jID=0, $rtnSrc=false)
 }
 
 /**
- * Returns with the image tag from a URL with a HTML in line icon base 64 encoded
- * @param string $url
- * @return string - HTML img tag for displaying an image
+ * Returns the img tag for a link's icon. A cached icon is inlined as a data URI; otherwise the tag points at the
+ * bizuno/main/favicon route, so the browser loads the icon in its own request and the dashboard renders at once.
+ * Icons are fetched from the site itself only (no third party icon services), see faviconResolve().
+ * @param string $url - the link
+ * @param string $title - alt text
+ * @param boolean $event - true to open the link when the icon is clicked
+ * @return string - HTML img tag
  */
 function viewFavicon($url, $title='', $event=false)
 {
-    global $io;
-    $target= $event ? "style=\"cursor:pointer\" onClick=\"winHref('$url');\" " : '';
-    $parts = parse_url($url);
-    if (empty($parts['host'])) { return ''; }
-    $host  = $parts['host'];
-    $scheme= !empty($parts['scheme']) ? $parts['scheme'] : 'https';
-    $cacheRel = "cache/icons/$host.fav";
-    $cachePath= BIZUNO_DATA.$cacheRel;
-    $maxAge   = 60*60*24*(14 + abs(crc32($host)) % 15); // re-fetch every 14-28 days, jittered per host (stable) so caches do not all expire together
-    if (file_exists($cachePath) && (time()-filemtime($cachePath)) < $maxAge) { // load the cached icon while it is still fresh
-        $img = file_get_contents($cachePath);
-        return '<img src="data:'.faviconMime(base64_decode(substr($img,0,24))).';base64,'.$img.'" width="32" height="32" alt="'.$title.'" '.$target.'/>';
-    }
-    // cache miss or expired - try sources cheapest-first, stopping at the first browser-safe image. Many sites (banks
-    // especially) block plain server fetches, so we end with dedicated favicon services that resolve the icon server side.
-    $result  = ''; // first browser-safe icon found (PNG/JPEG/GIF/WEBP/SVG)
-    $icoData = ''; // an ICO is kept only as a last resort - some browsers (e.g. Safari) will not render an .ico via <img>
-    $tryFetch = function($src) use (&$result, &$icoData, $host) { // short-circuits once a browser-safe icon is found
-        if (!empty($result) || empty($src)) { return; }
-        $data = faviconFetch($src);
-        if (!faviconIsImage($data)) { return; }
-        if (substr($data,0,4)==="\x00\x00\x01\x00" || substr($data,0,4)==="\x00\x00\x02\x00") { // ICO/CUR - stash, keep looking for a raster
-            if (empty($icoData)) { $icoData = $data; }
-            return;
-        }
-        $result = $data; msgDebug("\nfavicon for $host fetched from $src");
-    };
-    $tryFetch("$scheme://$host/favicon.ico");                      // 1. the well-known location - one small request, covers most sites
-    if (empty($result)) {                                          // 2. icon declared on the page - best quality but needs a full page download, so defer it
-        $href = getFavIcon($url);
-        if (!empty($href) && stripos($href, 'data:') !== 0) {      // ignore inline data: placeholders (e.g. href="data:,")
-            if      (stripos($href, 'http') === 0) { $src = $href; }                  // absolute URL
-            elseif  (strpos($href, '//')   === 0)  { $src = "$scheme:$href"; }         // protocol-relative
-            elseif  (strpos($href, '/')    === 0)  { $src = "$scheme://$host$href"; }  // root-relative
-            else                                   { $src = "$scheme://$host/$href"; } // document-relative
-            $tryFetch($src);
-        }
-    }
-    $tryFetch("https://icons.duckduckgo.com/ip3/$host.ico");          // 3. DuckDuckGo icon service (returns a PNG/JPEG raster)
-    $tryFetch("https://www.google.com/s2/favicons?domain=$host&sz=64"); // 4. Google icon service (returns a PNG/JPEG raster)
-    if (empty($result) && !empty($icoData)) { $result = $icoData; }   // no browser-safe raster anywhere, fall back to the site's ICO
-    $found = !empty($result);
-    if (!$found) { $result = file_get_contents(BIZUNO_URL_FS.'0/view/images/favicon.ico'); } // fall back to the default Bizuno icon
-    $mime= faviconMime($result); // emit the icon's actual format - a multi-image ICO declared as image/png will not decode in the browser
-    $img = base64_encode($result);
-    $io->fileWrite($img, $cacheRel); // cache the result so reloads do not re-hit the network until the cache expires
-    // a failed lookup is usually a transient block - expire it in ~2 days so the real icon can replace the default sooner
-    if (!$found) { @touch($cachePath, time() - $maxAge + (2*60*60*24)); }
-    return '<img src="data:'.$mime.';base64,'.$img.'" width="32" height="32" alt="'.$title.'" '.$target.'/>';
+    $host = faviconHost($url);
+    if (empty($host)) { return ''; }
+    $alt    = htmlspecialchars((string)$title, ENT_QUOTES);
+    $target = $event ? 'style="cursor:pointer" onClick="winHref(\''.htmlspecialchars(addslashes($url), ENT_QUOTES).'\');" ' : '';
+    $cached = faviconCacheRead($host);
+    if ($cached !== false) { return '<img src="data:'.faviconMime($cached).';base64,'.base64_encode($cached).'" width="32" height="32" alt="'.$alt.'" '.$target.'/>'; }
+    $enc = rtrim(strtr(base64_encode($url), '+/', '-_'), '=');
+    $src = BIZUNO_URL_PORTAL.'?bizRt=bizuno/main/favicon&u='.$enc.'&s='.bizSessionMAC(['favicon', $url]);
+    return '<img src="'.htmlspecialchars($src, ENT_QUOTES).'" width="32" height="32" loading="lazy" alt="'.$alt.'" '.$target.'/>';
 }
 
 /**
- * Fetches a URL with a short timeout and a browser User-Agent. The default PHP agent is rejected by many sites,
- * which is the main reason favicons silently fall back to the default icon.
+ * Returns the icon bytes for a link: the fresh cached copy, else a newly resolved one (cached), else a stale copy,
+ * else a generated letter badge. Used by the bizuno/main/favicon route.
  * @param string $url
- * @return string - the raw response body, or '' on failure
+ * @return string - image bytes
+ */
+function faviconGet($url)
+{
+    global $io;
+    $host = faviconHost($url);
+    if (empty($host)) { return faviconBadge('?'); }
+    $fresh = faviconCacheRead($host);
+    if ($fresh !== false) { return $fresh; }
+    $data = faviconResolve($url);
+    $path = BIZUNO_DATA."cache/icons/$host.fav";
+    if (!empty($data)) {
+        $io->fileWrite(base64_encode($data), "cache/icons/$host.fav");
+        return $data;
+    }
+    $stale = file_exists($path) ? base64_decode((string)file_get_contents($path)) : '';
+    if (!empty($stale) && faviconIsImage($stale)) { @touch($path, time() - faviconMaxAge($host) + 2*86400); return $stale; } // retry in ~2 days
+    $badge = faviconBadge($host);
+    $io->fileWrite(base64_encode($badge), "cache/icons/$host.fav");
+    @touch($path, time() - faviconMaxAge($host) + 2*86400); // a failed lookup is often a transient block, try again in ~2 days
+    return $badge;
+}
+
+/**
+ * @return string|false - the cached icon bytes while fresh, else false
+ */
+function faviconCacheRead($host)
+{
+    $path = BIZUNO_DATA."cache/icons/$host.fav";
+    if (!file_exists($path) || (time() - filemtime($path)) >= faviconMaxAge($host)) { return false; }
+    $data = base64_decode((string)file_get_contents($path));
+    return !empty($data) && faviconIsImage($data) ? $data : false;
+}
+
+/**
+ * Re-fetch every 14-28 days, jittered per host (stable) so the cache does not all expire together
+ */
+function faviconMaxAge($host)
+{
+    return 86400 * (14 + abs(crc32($host)) % 15);
+}
+
+/**
+ * Lower case host of an http(s) URL, safe to use in a file name, or '' if not usable
+ */
+function faviconHost($url)
+{
+    $parts = parse_url((string)$url);
+    if (empty($parts['host']) || !in_array(strtolower($parts['scheme'] ?? 'https'), ['http', 'https'])) { return ''; }
+    $host = strtolower($parts['host']);
+    return preg_match('/^[a-z0-9.-]+$/', $host) ? $host : '';
+}
+
+/**
+ * Finds a link's icon from the site itself, without third party icon services:
+ *   1. /favicon.ico and the home page, fetched in parallel;
+ *   2. the best icons declared in the page (<link rel="icon">, apple-touch-icon), fetched in parallel;
+ *   3. a PNG image embedded in the .ico, else the .ico itself.
+ * Each request has a 2 second connect / 4 second total limit, so a lookup takes a few seconds at most.
+ * @param string $url
+ * @return string - image bytes, or '' if none found
+ */
+function faviconResolve($url)
+{
+    $parts = parse_url($url);
+    $host  = faviconHost($url);
+    if (empty($host)) { return ''; }
+    $scheme= strtolower($parts['scheme'] ?? 'https');
+    $port  = !empty($parts['port']) ? ':'.intval($parts['port']) : '';
+    $origin= "$scheme://$host$port";
+    $first = faviconFetchMulti(['ico'=>"$origin/favicon.ico", 'page'=>"$origin/"]);
+    $ico   = faviconIsImage($first['ico']['body']) ? $first['ico']['body'] : '';
+    $candidates = faviconPageIcons($first['page']['body'], $first['page']['url'] ?: "$origin/");
+    $best  = '';
+    if (!empty($candidates)) {
+        $got = faviconFetchMulti(array_slice($candidates, 0, 3));
+        foreach (array_slice($candidates, 0, 3) as $idx => $src) { // keep the declared order of preference
+            $body = $got[$idx]['body'] ?? '';
+            if (faviconIsImage($body) && strlen($body) <= 200000) {
+                if (!faviconIsIco($body)) { $best = $body; break; }
+                if (empty($ico)) { $ico = $body; }
+            }
+        }
+    }
+    if (empty($best) && !empty($ico)) { $best = faviconIcoPng($ico) ?: $ico; } // modern browsers render .ico, a PNG inside it is better still
+    if (!empty($best)) { msgDebug("\nfavicon for $host resolved from the site"); }
+    return $best;
+}
+
+/**
+ * Icon URLs declared in a page, best first: PNG/SVG icons closest to 32px or larger, then apple-touch-icon, then any
+ * other icon. Relative links are resolved against the page URL (or its <base href>).
+ * @return array - absolute URLs
+ */
+function faviconPageIcons($html, $pageUrl)
+{
+    if (empty($html) || stripos($html, '<link') === false) { return []; }
+    $doc = new \DOMDocument('1.0', 'UTF-8');
+    $internalErrors = libxml_use_internal_errors(true);
+    $doc->loadHTML(substr($html, 0, 300000));
+    libxml_use_internal_errors($internalErrors);
+    $base = $pageUrl;
+    foreach ($doc->getElementsByTagName('base') as $node) { if ($node->getAttribute('href')) { $base = faviconAbsUrl($node->getAttribute('href'), $pageUrl); break; } }
+    $found = [];
+    foreach ($doc->getElementsByTagName('link') as $node) {
+        $rel  = ' '.strtolower(preg_replace('/\s+/', ' ', $node->getAttribute('rel'))).' ';
+        $href = trim($node->getAttribute('href'));
+        if ($href==='' || stripos($href, 'data:')===0 || strpos($rel, 'icon')===false || strpos($rel, 'mask-icon')!==false) { continue; }
+        $type = strtolower($node->getAttribute('type'));
+        $size = 0;
+        if (preg_match('/(\d+)x\d+/i', $node->getAttribute('sizes'), $m)) { $size = (int)$m[1]; }
+        $ext  = strtolower(pathinfo(parse_url($href, PHP_URL_PATH) ?: '', PATHINFO_EXTENSION));
+        $isIco= $ext=='ico' || strpos($type, 'icon')!==false;
+        $score= $isIco ? 50 : 100;
+        if (strpos($rel, 'apple-touch-icon')!==false) { $score = 80; $size = $size ?: 180; }
+        if ($ext=='svg' || strpos($type, 'svg')!==false) { $score = 95; }
+        if ($size) { $score -= ($size < 32 ? (32 - $size) : min(40, ($size - 32) / 8)); }
+        $abs = faviconAbsUrl($href, $base);
+        if (!empty($abs) && !isset($found[$abs])) { $found[$abs] = $score; }
+    }
+    arsort($found);
+    return array_keys($found);
+}
+
+/**
+ * Resolves a possibly relative URL against a base URL, http(s) only
+ */
+function faviconAbsUrl($href, $base)
+{
+    $href = trim($href);
+    if (preg_match('#^https?://#i', $href)) { return $href; }
+    $b = parse_url($base);
+    if (empty($b['host'])) { return ''; }
+    $scheme = $b['scheme'] ?? 'https';
+    $origin = "$scheme://{$b['host']}".(!empty($b['port']) ? ':'.$b['port'] : '');
+    if (strpos($href, '//')===0) { return "$scheme:$href"; }
+    if (strpos($href, '/')===0)  { return $origin.$href; }
+    $dir = isset($b['path']) ? preg_replace('#/[^/]*$#', '/', $b['path']) : '/';
+    return $origin.($dir ?: '/').$href;
+}
+
+/**
+ * Fetches several URLs in parallel, following up to 3 redirects. Only public IP addresses are contacted: each host is
+ * resolved once, checked and pinned (CURLOPT_RESOLVE), and every redirect target is checked again, so a link cannot
+ * be used to reach the internal network. Bodies are capped at 512 KB.
+ * @param array $urls - key => url
+ * @return array - key => ['body'=>string, 'url'=>final url]
+ */
+function faviconFetchMulti($urls)
+{
+    $out = [];
+    foreach ($urls as $key => $url) { $out[$key] = ['body'=>'', 'url'=>'']; }
+    if (!function_exists('curl_multi_init')) { // no curl: sequential, without redirects to unchecked hosts
+        foreach ($urls as $key => $url) { if (faviconPublicIP(parse_url($url, PHP_URL_HOST))) { $out[$key] = ['body'=>faviconFetch($url), 'url'=>$url]; } }
+        return $out;
+    }
+    $pending = $urls;
+    for ($hop = 0; $hop <= 3 && !empty($pending); $hop++) {
+        $mh = curl_multi_init();
+        $handles = $bodies = [];
+        foreach ($pending as $key => $url) {
+            $host = parse_url($url, PHP_URL_HOST);
+            $ip   = $host ? faviconPublicIP($host) : '';
+            if (empty($ip)) { continue; }
+            $port = parse_url($url, PHP_URL_PORT) ?: (stripos($url, 'https')===0 ? 443 : 80);
+            $bodies[$key] = '';
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RESOLVE        => ["$host:$port:$ip"],
+                CURLOPT_PROTOCOLS      => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+                CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_CONNECTTIMEOUT => 2,
+                CURLOPT_TIMEOUT        => 4,
+                CURLOPT_SSL_VERIFYPEER => false, // some sites have incomplete chains, we only want the icon
+                CURLOPT_SSL_VERIFYHOST => 0,
+                CURLOPT_USERAGENT      => 'Mozilla/5.0 (compatible; Bizuno/favicon)',
+                CURLOPT_HTTPHEADER     => ['Accept: image/avif,image/webp,image/png,image/svg+xml,image/*,text/html;q=0.9,*/*;q=0.8'],
+                CURLOPT_ENCODING       => '',
+                CURLOPT_WRITEFUNCTION  => function($ch, $chunk) use (&$bodies, $key) {
+                    if (strlen($bodies[$key]) + strlen($chunk) > 524288) { return 0; } // stop oversized downloads
+                    $bodies[$key] .= $chunk;
+                    return strlen($chunk);
+                }]);
+            curl_multi_add_handle($mh, $ch);
+            $handles[$key] = $ch;
+        }
+        do {
+            $status = curl_multi_exec($mh, $active);
+            if ($active) { curl_multi_select($mh, 0.5); }
+        } while ($active && $status == CURLM_OK);
+        $next = [];
+        foreach ($handles as $key => $ch) {
+            $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+            $loc  = (string)curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+            if ($code >= 300 && $code < 400 && $loc !== '') { $next[$key] = faviconAbsUrl($loc, $pending[$key]); }
+            elseif ($code >= 200 && $code < 300)            { $out[$key] = ['body'=>$bodies[$key], 'url'=>$pending[$key]]; }
+            curl_multi_remove_handle($mh, $ch);
+            curl_close($ch);
+        }
+        curl_multi_close($mh);
+        $pending = array_filter($next);
+    }
+    return $out;
+}
+
+/**
+ * Resolves a host to a public IPv4 address, '' if it does not resolve or resolves to a private/reserved range
+ */
+function faviconPublicIP($host)
+{
+    if (empty($host)) { return ''; }
+    $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (gethostbynamel($host) ?: []);
+    foreach ($ips as $ip) {
+        if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) { return ''; } // any internal answer, refuse the host
+    }
+    return $ips[0] ?? '';
+}
+
+/**
+ * Single fetch used when curl is not available (no redirects, short timeouts)
  */
 function faviconFetch($url)
 {
     $ctx = stream_context_create(['http'=>[
         'timeout'        => 4,
-        'follow_location'=> 1,
-        'max_redirects'  => 3,
+        'follow_location'=> 0,
         'user_agent'     => 'Mozilla/5.0 (compatible; Bizuno/favicon)',
         'header'         => "Accept: image/avif,image/webp,image/png,image/*,*/*;q=0.8\r\n"],
-        'ssl' =>['verify_peer'=>false, 'verify_peer_name'=>false]]); // some sites have incomplete chains, we only want the icon
-    // the context 'timeout' only bounds the transfer; default_socket_timeout also bounds DNS/TCP connect so a filtered host cannot hang ~60s
+        'ssl' =>['verify_peer'=>false, 'verify_peer_name'=>false]]);
     $old = ini_get('default_socket_timeout');
-    ini_set('default_socket_timeout', 4);
-    $data = (string)@file_get_contents($url, false, $ctx);
+    ini_set('default_socket_timeout', 4); // also bounds DNS/TCP connect
+    $data = (string)@file_get_contents($url, false, $ctx, 0, 524288);
     ini_set('default_socket_timeout', $old);
     return $data;
+}
+
+function faviconIsIco($data)
+{
+    return substr($data,0,4)==="\x00\x00\x01\x00" || substr($data,0,4)==="\x00\x00\x02\x00";
+}
+
+/**
+ * Returns the largest PNG image embedded in an .ico (modern icons store PNG entries), '' if there is none
+ */
+function faviconIcoPng($ico)
+{
+    if (!faviconIsIco($ico) || strlen($ico) < 6) { return ''; }
+    $count = unpack('v', substr($ico, 4, 2))[1];
+    $best  = ''; $bestW = -1;
+    for ($i = 0; $i < min($count, 32); $i++) {
+        $entry = substr($ico, 6 + 16*$i, 16);
+        if (strlen($entry) < 16) { break; }
+        $w    = ord($entry[0]) ?: 256;
+        $info = unpack('Vsize/Voffset', substr($entry, 8, 8));
+        $img  = substr($ico, $info['offset'], $info['size']);
+        if (substr($img,0,8)==="\x89PNG\r\n\x1a\n" && $w > $bestW && $w <= 256) { $best = $img; $bestW = $w; }
+    }
+    return $best;
+}
+
+/**
+ * A letter badge (SVG) used when a site has no usable icon: the first letter of the host, on a colour picked from the host
+ */
+function faviconBadge($host)
+{
+    $name  = preg_replace('/^www\./', '', (string)$host);
+    $letter= strtoupper(substr(preg_replace('/[^a-z0-9]/i', '', $name), 0, 1)) ?: '?';
+    $hue   = abs(crc32($name)) % 360;
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="hsl('.$hue.',45%,45%)"/>'
+        .'<text x="16" y="22" font-family="Arial,Helvetica,sans-serif" font-size="18" font-weight="bold" fill="#fff" text-anchor="middle">'.$letter.'</text></svg>';
 }
 
 /**
@@ -2075,7 +2292,7 @@ function faviconFetch($url)
 function faviconIsImage($data)
 {
     if (strlen($data) < 50) { return false; } // too small to be a usable icon
-    if (substr($data,0,4)==="\x00\x00\x01\x00" || substr($data,0,4)==="\x00\x00\x02\x00") { return true; } // ICO / CUR
+    if (faviconIsIco($data))                                      { return true; } // ICO / CUR
     if (substr($data,0,8)==="\x89PNG\r\n\x1a\n")                  { return true; } // PNG
     if (substr($data,0,3)==="GIF")                                { return true; } // GIF
     if (substr($data,0,3)==="\xFF\xD8\xFF")                       { return true; } // JPEG
@@ -2100,26 +2317,6 @@ function faviconMime($data)
     if (substr($data,0,4)==="RIFF" && substr($data,8,4)==="WEBP") { return 'image/webp'; }
     if (stripos(substr($data,0,512), '<svg') !== false)           { return 'image/svg+xml'; }
     return 'image/x-icon'; // ICO/CUR and the safe default
-}
-
-function getFavIcon($host, $scheme=false)
-{
-    $output = '';
-    if ($scheme) { $host = "$scheme://$host"; }
-    msgDebug("\nTrying url: $host");
-    $site = faviconFetch($host); // use a browser User-Agent so the page is not served a bot block
-    if (empty($site)) { return; }
-    $doc = new \DOMDocument('1.0', 'UTF-8');
-    $internalErrors = libxml_use_internal_errors(true); // set error level
-    $doc->strictErrorChecking = false;
-    $doc->loadHTML($site);
-    libxml_use_internal_errors($internalErrors); // Restore error level
-    $xml = simplexml_import_dom($doc);
-    $arr = $xml->xpath('//link[@rel="icon"]');
-    if (empty($arr)) { $arr = $xml->xpath('//link[@rel="shortcut icon"]'); }  // legacy declaration
-    if (empty($arr)) { $arr = $xml->xpath('//link[@rel="apple-touch-icon"]'); } // usually a high-res PNG
-    if (is_array($arr) && isset($arr[0])) { $output = getXmlAttribute($arr[0], 'href'); }
-    return $output;
 }
 
 function getXmlAttribute($object, $attribute)
